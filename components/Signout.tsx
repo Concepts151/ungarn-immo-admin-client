@@ -1,8 +1,6 @@
-"use client";
 import { useState } from "react";
 
-// import { useSessionStore } from "../../store";
-import { logout } from "@/utils/actions";
+import { signOut } from "next-auth/react";
 import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { LogOut } from "lucide-react";
 import { Spinner } from "./ui/spinner";
@@ -18,12 +16,7 @@ export default function LogoutButton() {
     setError(null);
     setLoading(true);
     try {
-      await logout(); // Call your async logout action here
-      // Optionally, redirect or update state here
-      // clearSession();
-      localStorage.clear();
-      sessionStorage.clear();
-      window.location.href = "/login"; // Redirect to home or login page
+      await signOut({ callbackUrl: "/login" });
     } catch (err: any) {
       setError(err.message || "Logout failed. Please try again.");
     } finally {

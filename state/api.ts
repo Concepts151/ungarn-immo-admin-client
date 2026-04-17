@@ -15,7 +15,7 @@ import {
   ContentStatsResponse,
 } from "@/types/index.t";
 import { GetSellerPropertiesResponse } from "@/types/seller.t";
-import { createClient } from "@/utils/supabase/client";
+import { getSession } from "next-auth/react";
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 
 // Types for admin endpoints
@@ -70,22 +70,14 @@ export interface Buyer {
   matrixUserId?: string;
 }
 
-const supabase = createClient();
-
 export const api = createApi({
   baseQuery: fetchBaseQuery({
     baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3005",
-    // baseUrl: "http://localhost:3005",
     prepareHeaders: async (headers) => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const idToken = session?.access_token;
-
-      if (idToken) {
-        headers.set("Authorization", `Bearer ${idToken}`);
+      const session: any = await getSession();
+      if (session?.accessToken) {
+        headers.set("Authorization", `Bearer ${session.accessToken}`);
       }
-
       return headers;
     },
   }),
@@ -94,63 +86,47 @@ export const api = createApi({
   endpoints: (build) => ({
     getAuthUser: build.query<any, void>({
       queryFn: async (_, _queryApi, _extraoptions, fetchWithBQ) => {
-        console.log(process.env.NEXT_PUBLIC_API_BASE_URL);
-
         try {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
+          const session: any = await getSession();
+          if (!session) return { data: null };
 
-          const { data: supabaseUserData } = await supabase
-            .from("user")
-            .select("*")
-            .eq("id", session?.user.id)
-            .single();
-          console.log("supabaseUserData:", supabaseUserData);
-
-          const idToken = session?.access_token;
-          const user = session?.user;
-          const userRole = user?.user_metadata.role;
-          console.log("session:", session);
+          const user = session.user;
+          const userRole = user?.role;
+          const accessToken = session.accessToken;
 
           const endpoint =
             userRole === "BUYER"
               ? `/buyer/${user?.id}`
               : userRole === "SELLER"
               ? `/seller/${user?.id}`
+              : userRole === "ADMIN"
+              ? "" // Admin-specific details can be fetched here if needed
               : "";
-          console.log("endpoint:", endpoint);
 
-          const userNewData = { ...user, ...supabaseUserData };
-          console.log("userNewData:", userNewData);
-
-          let userDetailsResponse = await fetchWithBQ(endpoint);
-          console.log("user:", user);
-          console.log("userDetailsResponse:", userDetailsResponse);
-
-          if (!userDetailsResponse.data) {
-            userDetailsResponse = await createNewUserInDatabase(
-              userNewData,
-              idToken,
-              userRole,
-              fetchWithBQ
-            );
+          // For admins, we might just return the session user if there's no specific admin profile endpoint
+          let userData = user;
+          if (endpoint) {
+            const userDetailsResponse = await fetchWithBQ(endpoint);
+            if (userDetailsResponse.data) {
+              userData = { ...user, ...(userDetailsResponse.data as object) };
+            }
           }
 
           // Get Matrix credentials if user has a matrixUserId
           let matrixCredentials = null;
-          const userData = userDetailsResponse.data as {
+          const castedUserData = userData as {
             matrixUserId?: string;
             matrixPassword?: string;
           };
-          if (userData?.matrixUserId && userData?.matrixPassword) {
+          
+          if (castedUserData?.matrixUserId && castedUserData?.matrixPassword) {
             try {
               const matrixResponse = await fetchWithBQ({
-                url: "auth/matrix-token", // Remove leading slash
+                url: "auth/matrix-token",
                 method: "POST",
                 body: {
-                  matrixUserId: userData.matrixUserId,
-                  matrixPassword: userData.matrixPassword,
+                  matrixUserId: castedUserData.matrixUserId,
+                  matrixPassword: castedUserData.matrixPassword,
                 },
               });
 
@@ -159,15 +135,14 @@ export const api = createApi({
               }
             } catch (matrixError) {
               console.error("Failed to get Matrix credentials:", matrixError);
-              // Continue without Matrix credentials
             }
           }
 
           return {
             data: {
-              user: userDetailsResponse.data,
+              user: userData,
               userRole: userRole,
-              matrix: matrixCredentials, // Include Matrix credentials in response
+              matrix: matrixCredentials,
             },
           };
         } catch (error: any) {
