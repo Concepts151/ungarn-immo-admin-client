@@ -135,38 +135,30 @@ export const useImageUpload = ({
       setProgress(10);
 
       try {
-        // Generate unique filename
-        const fileExtension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-        const timestamp = Date.now();
-        const randomString = Math.random().toString(36).substring(2, 8);
-        const fileName = `${timestamp}-${randomString}.${fileExtension}`;
-        const filePath = folder ? `${folder}/${fileName}` : fileName;
+        const formData = new FormData();
+        formData.append("file", file);
 
         setProgress(30);
 
-        // Upload to Supabase Storage
-        const { data, error: uploadError } = await supabase.storage
-          .from(bucket)
-          .upload(filePath, file, {
-            cacheControl: "3600",
-            upsert: false,
-          });
+        const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3005";
+        const response = await fetch(`${baseUrl}/properties/upload-media`, {
+          method: "POST",
+          body: formData,
+        });
 
-        if (uploadError) {
-          throw new Error(uploadError.message);
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.message || "Upload failed");
         }
 
-        setProgress(80);
-
-        // Get public URL
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from(bucket).getPublicUrl(data.path);
-
+        const data = await response.json();
+        
         setProgress(100);
         setIsUploading(false);
 
-        return publicUrl;
+        // Return the full URL for the uploaded file
+        // If the server returns a relative path like /uploads/abc.jpg, we prefix it with the base URL
+        return data.url.startsWith("http") ? data.url : `${baseUrl}${data.url}`;
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : "Failed to upload image";
@@ -175,7 +167,7 @@ export const useImageUpload = ({
         return null;
       }
     },
-    [bucket, folder, maxSizeMB, allowedTypes, supabase]
+    [maxSizeMB, allowedTypes]
   );
 
   return {
