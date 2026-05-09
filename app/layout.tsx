@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import StoreProvider from "@/state/redux";
 import { Toaster } from "react-hot-toast";
+import Providers from "./Providers";
 import { useGetAuthUserQuery } from "@/state/api";
 import Routing from "@/components/routing";
 
@@ -34,8 +35,10 @@ export default function RootLayout({
         <body
           className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         >
-          {children}
-          <Toaster position="top-center" />
+          <Providers>
+            {children}
+            <Toaster position="top-center" />
+          </Providers>
         </body>
       </StoreProvider>
     </html>

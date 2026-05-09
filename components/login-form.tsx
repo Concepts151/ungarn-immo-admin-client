@@ -16,10 +16,10 @@ import {
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { createClient } from "@/utils/supabase/client";
+import { signIn, useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import { useGetAuthUserQuery } from "@/state/api";
-import { login, logout } from "@/utils/actions";
+import { logout } from "@/utils/actions";
 import toast, { Toaster } from "react-hot-toast";
 import { useMatrixStore } from "@/store/matrixStore";
 import { initializeMatrixClient } from "@/lib/matrixUtils";
@@ -30,58 +30,40 @@ export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
-  const supabase = createClient();
-  const { data: authData, refetch, isLoading } = useGetAuthUserQuery();
+  const { data: session, status } = useSession();
+  const { data: authData, refetch } = useGetAuthUserQuery(undefined, {
+    skip: status !== "authenticated",
+  });
   const router = useRouter();
   const [formData, setFormData] = useState({ email: "", password: "" });
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const setMatrixCredentials = useMatrixStore(
     (state) => state.setMatrixCredentials
   );
 
-  console.log("authData in LoginForm:", authData);
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
-
-  async function getUserDetails() {
-    const { data, error } = await supabase.from("user").select("*").single();
-
-    if (error) {
-      console.error("Error fetching user details:", error);
-      return;
-    }
-    // setName(data.firstName || "User");
-    // setAvatarUrl(
-    //   data.avatarUrl
-    //     ? `${data.avatarUrl}`
-    //     : null
-    // );
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append("email", formData.email);
-      form.append("password", formData.password);
+      const result = await signIn("credentials", {
+        email: formData.email,
+        password: formData.password,
+        redirect: false,
+      });
 
-      const { data, error } = await login(form);
-      // setSession(data);
-      // setName(data.session?.user?.user_metadata?.name || "User");
-
-      if (error) {
-        setError(error.message || "Login failed");
+      if (result?.error) {
+        setError("Invalid email or password");
+        toast.error("Invalid credentials");
         return;
       }
 
       toast.success("Login Successful!");
-      // await getUserDetails();
 
       // Refetch auth user to get Matrix credentials
       const { data: authUserData } = await refetch();
@@ -113,12 +95,10 @@ export function LoginForm({
           }, 500);
         } catch (matrixError) {
           console.error("Failed to set Matrix credentials:", matrixError);
-          // Don't block login if Matrix fails
         }
       }
 
       setFormData({ email: "", password: "" });
-      // closeModal();
     } catch (err: any) {
       setError(err.message || "Login failed");
     } finally {
@@ -127,17 +107,17 @@ export function LoginForm({
   };
 
   useEffect(() => {
-    if (isLoading) return;
-    if (authData?.user && authData?.user.role === "ADMIN") {
-      console.log("User already logged in, redirecting...");
-      // Redirect to dashboard or another page
-     router.push("/dashboard");
-    }else{
-      console.log("No authenticated admin user found.");
-      toast.error("unuthorized access, logging out...");
+    if (status === "loading") return;
+    
+    if (status === "authenticated" && authData?.user?.role === "ADMIN") {
+      console.log("Admin logged in, redirecting...");
+      router.push("/dashboard");
+    } else if (status === "authenticated") {
+      console.log("Authenticated but not an admin.");
+      toast.error("Unauthorized access.");
       logout();
     }
-  }, [authData, isLoading, router]);
+  }, [authData, status, router]);
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
